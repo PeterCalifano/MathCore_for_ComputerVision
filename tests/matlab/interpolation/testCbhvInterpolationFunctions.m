@@ -6,6 +6,7 @@ classdef testCbhvInterpolationFunctions < matlab.unittest.TestCase
     %% CHANGELOG
     % 18-07-2025   Claude Sonnet 4, Pietro Califano   Comprehensive test suite for Chebyshev interpolation functions
     % 11-09-2026  Pietro Califano, Codex gpt-6    Remove unused runtime sign-switch metadata.
+    % 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Expect a 32-bit sign-run count.
     % -------------------------------------------------------------------------------------------------------------
     
     properties (Access = private)
@@ -165,12 +166,12 @@ classdef testCbhvInterpolationFunctions < matlab.unittest.TestCase
                 dQuatSequence(i, :) = dQuatSequence(i, :) / norm(dQuatSequence(i, :));
             end
             
-            [dDataMatrix, bIsSignSwitched, ui8HowManySwitches, bSignSwitchMask] = ...
+            [dDataMatrix, bIsSignSwitched, ui32NumSwitches, bSignSwitchMask] = ...
                 fixQuatSignDiscontinuity(dQuatSequence);
             
             % Should be transposed but unchanged
             testCase.verifyEqual(dDataMatrix, dQuatSequence', 'AbsTol', 1e-15);
-            testCase.verifyEqual(ui8HowManySwitches, uint8(0));
+            testCase.verifyEqual(ui32NumSwitches, uint32(0));
             testCase.verifyFalse(any(bIsSignSwitched));
             testCase.verifyFalse(any(bSignSwitchMask));
         end
@@ -191,10 +192,10 @@ classdef testCbhvInterpolationFunctions < matlab.unittest.TestCase
             switchIdx = 50;
             dQuatSequence(switchIdx:end, :) = -dQuatSequence(switchIdx:end, :);
             
-            [dDataMatrix, bIsSignSwitched, ui8HowManySwitches, ~] = ...
+            [dDataMatrix, bIsSignSwitched, ui32NumSwitches, ~] = ...
                 fixQuatSignDiscontinuity(dQuatSequence);
             
-            testCase.verifyEqual(ui8HowManySwitches, uint8(1), ...
+            testCase.verifyEqual(ui32NumSwitches, uint32(1), ...
                 'Should detect exactly one sign switch');
             testCase.verifyTrue(any(bIsSignSwitched), ...
                 'Should flag some quaternions as sign-switched');

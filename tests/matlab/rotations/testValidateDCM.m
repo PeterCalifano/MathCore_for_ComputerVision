@@ -16,6 +16,7 @@ function tests = testValidateDCM
 %% CHANGELOG
 % 08-11-2026  Pietro Califano, Claude Opus 5.5    Test the assert and output branches of ValidateDCM.
 % 08-11-2026  Pietro Califano, Claude Opus 5.5    Test the rejection of non-orthogonal unit columns.
+% 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Cover integer identity and invalid integer columns.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % ValidateDCM.
@@ -149,4 +150,11 @@ cellInvalidDCMs = {diag([1.0, 1.0, -1.0]), ...
                    dNaNDCM, ...
                    dInfDCM, ...
                    diag([1i, -1i, 1.0])};
+end
+
+function testIntegerMatricesInBothBranches(testCase)
+verifyTrue(testCase, ValidateDCM(int8(eye(3)), eps, false));
+verifyTrue(testCase, ValidateDCM(int8(eye(3)), eps, true));
+verifyFalse(testCase, ValidateDCM(uint8(zeros(3)), eps, false));
+verifyError(testCase, @() ValidateDCM(uint8(zeros(3)), eps, true), ?MException);
 end

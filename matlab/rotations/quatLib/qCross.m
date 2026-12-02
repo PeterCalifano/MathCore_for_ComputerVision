@@ -1,48 +1,59 @@
-function q1xq2 = qCross(q1, q2, bIS_VSRPplus) %#codegen
-arguments
-    q1 (4,1) {isvector, mustBeNumeric}
-    q2 (4,1) {isvector, mustBeNumeric}
-    bIS_VSRPplus (1,1) logical {isscalar, islogical}
-end
-%% PROTOTYPE
-% q1xq2 = qCross(q1, q2)
+function dProduct = qCross(dQuat1, dQuat2, bIS_VSRPplus) %#codegen
+%% SIGNATURE
+% dProduct = qCross(dQuat1, dQuat2, bIS_VSRPplus)
 % -------------------------------------------------------------------------------------------------------------
 %% DESCRIPTION
-% Computes the quaternion product between q1 and q2 using matrix Psi(q1)
-% operation: [q1 x] = [Psi(q) q]. Quaternion convention: JPL (qv, qs) Left-Handed
-% REFERENCE:
-% 1) Fundamentals of Spacecraft Attitude Determination and Control, Markley
-% Crassidis, 2014. Section 2, page 53.
+% Multiply ordered quaternions using the established product matrix for each convention.
+% For the imaginary basis products, i times j gives -k in scalar-last order and +k
+% in scalar-first Hamilton order. If either operand is integer, promote both to double.
 % -------------------------------------------------------------------------------------------------------------
 %% INPUT
-% q1: [4x1] Quaternion 1 (left side of the quat. product)
-% q2: [4x1] Quaternion 2 (right side of the quat. product)
+% dQuat1       (4,1) Left quaternion.
+% dQuat2       (4,1) Right quaternion.
+% bIS_VSRPplus (1,1) Required convention flag. True for scalar last, false for scalar first.
 % -------------------------------------------------------------------------------------------------------------
 %% OUTPUT
-% q1xq2: [4x1] Quaternion cross product between q1 and q2
+% dProduct     (4,1) Quaternion product using the selected convention.
 % -------------------------------------------------------------------------------------------------------------
 %% CHANGELOG
 % 05-09-2023    Pietro Califano   Coded and validated for std quat.lib.
+% 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Document both required conventions and promote integer operands.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
-% [-]
+% None.
 % -------------------------------------------------------------------------------------------------------------
 
-if bIS_VSRPplus
-    % Scalar last
-    dQ = [q1(4) q1(3) -q1(2) q1(1); ...
-        -q1(3) q1(4) q1(1) q1(2); ...
-        q1(2) -q1(1) q1(4) q1(3); ...
-        -q1(1) -q1(2) -q1(3) q1(4)];
-
-else
-    % Scalar first
-    dQ = [ q1(1)  -q1(2)  -q1(3)  -q1(4);
-        q1(2)   q1(1)  -q1(4)   q1(3);
-        q1(3)   q1(4)   q1(1)  -q1(2);
-        q1(4)  -q1(3)   q1(2)   q1(1) ];
+arguments (Input)
+    dQuat1       (4,1) {isvector, mustBeNumeric}
+    dQuat2       (4,1) {isvector, mustBeNumeric}
+    bIS_VSRPplus (1,1) logical {isscalar, islogical}
+end
+arguments (Output)
+    dProduct (4,1)
 end
 
-q1xq2 = dQ * q2;
+%% Function code
 
+% Convert integer operands before forming signed matrix entries.
+if isinteger(dQuat1) || isinteger(dQuat2)
+    dLeft = double(dQuat1);
+    dRight = double(dQuat2);
+else
+    dLeft = dQuat1;
+    dRight = dQuat2;
+end
+
+% Form the multiplication matrix in the requested convention.
+if bIS_VSRPplus
+    dProductMatrix = [dLeft(4), dLeft(3), -dLeft(2), dLeft(1);
+                     -dLeft(3), dLeft(4), dLeft(1), dLeft(2);
+                      dLeft(2), -dLeft(1), dLeft(4), dLeft(3);
+                     -dLeft(1), -dLeft(2), -dLeft(3), dLeft(4)];
+else
+    dProductMatrix = [dLeft(1), -dLeft(2), -dLeft(3), -dLeft(4);
+                      dLeft(2), dLeft(1), -dLeft(4), dLeft(3);
+                      dLeft(3), dLeft(4), dLeft(1), -dLeft(2);
+                      dLeft(4), -dLeft(3), dLeft(2), dLeft(1)];
+end
+dProduct = dProductMatrix * dRight;
 end
