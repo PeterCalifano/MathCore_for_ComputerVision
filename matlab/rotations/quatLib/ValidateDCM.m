@@ -1,10 +1,5 @@
 function [bValidity] = ValidateDCM(dDCM, dTol, bAssertOnInvalid)%#codegen
-arguments
-    dDCM              (3,3) {mustBeNumeric}
-    dTol              (1,1) {mustBePositive} = eps('single')
-    bAssertOnInvalid  (1,1) logical {coder.mustBeConst} = true
-end
-%% PROTOTYPE
+%% SIGNATURE
 % [bValidity] = ValidateDCM(dDCM, dTol, bAssertOnInvalid)%#codegen
 % -------------------------------------------------------------------------------------------------------------
 %% DESCRIPTION
@@ -18,7 +13,7 @@ end
 %   returns bValidity.
 % - false, output branch: return bValidity and never assert or error on an invalid matrix, in MATLAB, MEX
 %   or generated code. Use it to test a matrix as a predicate.
-% bAssertOnInvalid must be a compile-time constant, so generated code keeps only one branch.
+% Integer inputs are promoted to double. bAssertOnInvalid must be constant for code generation.
 % -------------------------------------------------------------------------------------------------------------
 %% INPUT
 % dDCM              (3,3) {mustBeNumeric}, matrix to check
@@ -39,59 +34,69 @@ end
 %                                                   is now invalid.
 % 08-11-2026    Pietro Califano, Claude Opus 5.5    Check pairwise column orthogonality: the cross product
 %                                                   alone accepts a column 1-2 angle error up to sqrt(2*dTol).
+% 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Promote integer inputs and short-circuit in diagnostic order.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % [-]
 % -------------------------------------------------------------------------------------------------------------
 
+arguments (Input)
+    dDCM              (3,3) {mustBeNumeric}
+    dTol              (1,1) {mustBePositive} = eps('single')
+    bAssertOnInvalid  (1,1) logical {coder.mustBeConst} = true
+end
+arguments (Output)
+    bValidity (1,1) logical
+end
+
 %% Function code
 
-C1 = dDCM(:,1);
-C2 = dDCM(:,2);
-C3 = dDCM(:,3);
+bAssertInHost = bAssertOnInvalid && (coder.target('MATLAB') || coder.target('MEX'));
+bValidity = false;
 
-% Evaluate conditions
-bIsReal = isreal(dDCM);
-
-bIsFinite = all(isfinite(dDCM), 'all');
-
-bHasUnitNorm = abs(dot(C1,C1) - 1.0) <= dTol && ...
-    abs(dot(C2,C2) - 1.0) <= dTol && ...
-    abs(dot(C3,C3) - 1.0) <= dTol;
-
-bIsOrthogonal = abs(dot(C1,C2)) <= dTol && ...
-    abs(dot(C1,C3)) <= dTol && ...
-    abs(dot(C2,C3)) <= dTol;
-
-bIsOrthoRightHanded = norm(cross(C1,C2) - C3) <= dTol;
-
-bValidity = bIsReal && bIsFinite && bHasUnitNorm && bIsOrthogonal && bIsOrthoRightHanded;
-
-% Select the branch at compile time
-if coder.const(bAssertOnInvalid)
-
-    % Assert branch: assert if not codegen
-    if coder.target('MATLAB') || coder.target('MEX')
-
-        assert(bIsReal, ...
-            'ERROR: invalid DCM. Must be real-valued.');
-
-        assert(bIsFinite, ...
-            'ERROR: invalid DCM. Contains NaN or Inf.');
-
-        assert(bHasUnitNorm, ...
-            'ERROR: invalid DCM. Columns must have unit norm.');
-
-        assert(bIsOrthogonal, ...
-            'ERROR: invalid DCM. Columns must be pairwise orthogonal.');
-
-        assert(bIsOrthoRightHanded, ...
-            'ERROR: invalid DCM. Columns must be orthonormal and right-handed.');
+% Reject non-real or nonfinite inputs before constructing column products.
+if ~isreal(dDCM)
+    if bAssertInHost
+        % Defer rejection of a complex MEX specialization to the call.
+        assert(coder.ignoreConst(false), 'ERROR: invalid DCM. Must be real-valued.');
     end
+    return
+end
+if ~all(isfinite(dDCM), 'all')
+    if bAssertInHost
+        assert(false, 'ERROR: invalid DCM. Contains NaN or Inf.');
+    end
+    return
+end
 
+% Promote integers before dot and cross while retaining floating-point precision.
+if isinteger(dDCM)
+    dMatrix = double(dDCM);
 else
-    % Output branch: return bValidity without asserting, in every target
+    dMatrix = dDCM;
 end
+dCol1 = dMatrix(:, 1);
+dCol2 = dMatrix(:, 2);
+dCol3 = dMatrix(:, 3);
 
+% Apply each inclusive test before proceeding to the next diagnostic.
+if ~(abs(dot(dCol1, dCol1) - 1.0) <= dTol && ...
+     abs(dot(dCol2, dCol2) - 1.0) <= dTol && ...
+     abs(dot(dCol3, dCol3) - 1.0) <= dTol)
+    if bAssertInHost
+        assert(false, 'ERROR: invalid DCM. Columns must have unit norm.');
+    end
+    return
 end
-
+if ~(abs(dot(dCol1, dCol2)) <= dTol && abs(dot(dCol1, dCol3)) <= dTol && ...
+     abs(dot(dCol2, dCol3)) <= dTol)
+    if bAssertInHost
+        assert(false, 'ERROR: invalid DCM. Columns must be pairwise orthogonal.');
+    end
+    return
+end
+bValidity = norm(cross(dCol1, dCol2) - dCol3) <= dTol;
+if bAssertInHost && ~bValidity
+    assert(false, 'ERROR: invalid DCM. Columns must be orthonormal and right-handed.');
+end
+end

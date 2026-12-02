@@ -1,52 +1,29 @@
-function [dChbvCoeffs, dScaledInterpDomain, strfitStats] = fitChbvPolynomials(ui32PolyDeg, ...
-                                                                                dInterpDomain, ...
-                                                                                dDataMatrix, ...
-                                                                                dDomainLB, ...
-                                                                                dDomainUB, ...
-                                                                                bENABLE_FIT_CHECK, ...
-                                                                                bEnableErrorThrow, ...
-                                                                                dPercRelErrorTol) %#codegen
-arguments
-    ui32PolyDeg         (1,1) uint32
-    dInterpDomain       (:,1) double
-    dDataMatrix         (:,:) double
-    dDomainLB           (1,1) double 
-    dDomainUB           (1,1) double  
-    bENABLE_FIT_CHECK   (1,1) logical = true
-    bEnableErrorThrow   (1,1) logical = true
-    dPercRelErrorTol    (1,1) double {mustBeNumeric} = 0.1
-end
-%% PROTOTYPE
-% [dChbvCoeffs, dScaledInterpDomain, strfitStats] = fitChbvPolynomials(ui32PolyDeg, ...
-%                                                                      dInterpDomain, ...
-%                                                                      dDataMatrix, ...
-%                                                                      dDomainLB, ...
-%                                                                      dDomainUB, ...
-%                                                                      bENABLE_FIT_CHECK, ...
-%                                                                      bEnableErrorThrow, ...
-%                                                                      dPercRelErrorTol) %#codegen
+function [dChbvCoeffs, dScaledInterpDomain, strFitStats] = fitChbvPolynomials(ui32PolyDeg, ...
+    dInterpDomain, dDataMatrix, dDomainLB, dDomainUB, bEnableFitCheck, bEnableErrorThrow, dPercRelErrorTol) %#codegen
+%% SIGNATURE
+% [dChbvCoeffs, dScaledInterpDomain, strFitStats] = fitChbvPolynomials(ui32PolyDeg, ...
+%     dInterpDomain, dDataMatrix, dDomainLB, dDomainUB, bEnableFitCheck, bEnableErrorThrow, dPercRelErrorTol)
 % -------------------------------------------------------------------------------------------------------------
 %% DESCRIPTION
-% Function for fitting interpolation coefficients of Chebyshev Polynomial up to the specified degree. The
-% interpolant maps the input 1D domain to a N-dimensional domain as specified by the 1st dimension of the
-% data matrix. However, note that each entry of the jth sample is interpolated by a different polynomial.
-% The output is a 1D vector containing the coefficients for Chebyshev Polynomials from the 1st to PolyDeg-th
-% degree. The scaling to [-1,1] domain is automatically handled.
+% Fit a Chebyshev series for each row of the data matrix by least squares.
+% For fixed storage in generated code, supply a constant degree and fit-check flag.
 % -------------------------------------------------------------------------------------------------------------
 %% INPUT
-% ui32PolyDeg         (1,1) uint32
-% dInterpDomain       (:,1) double
-% dDataMatrix         (:,:) double
-% dDomainLB           (1,1) double
-% dDomainUB           (1,1) double
-% bENABLE_FIT_CHECK   (1,1) logical = true
-% bEnableErrorThrow   (1,1) logical {islogical, isscalar} = true
-% dPercRelErrorTol    (1,1) double {mustBeNumeric, isscalar} = 0.1
+% ui32PolyDeg        Degree, at least 2 and less than the number of samples.
+% dInterpDomain      Column of sample times.
+% dDataMatrix        Columns of simultaneous vector observations.
+% dDomainLB          Finite lower interpolation bound.
+% dDomainUB          Finite upper bound, strictly greater than dDomainLB.
+% bEnableFitCheck    Check the fit when true (default).
+% bEnableErrorThrow  Report a tolerance failure as an error when true (default).
+% dPercRelErrorTol   Fit-check relative error tolerance as a percentage (default 0.1).
 % -------------------------------------------------------------------------------------------------------------
 %% OUTPUT
-% dChbvCoeffs
-% dScaledInterpDomain
-% strfitStats
+% dChbvCoeffs         Active coefficients packed consecutively by component.
+% dScaledInterpDomain Sample times in the normalized domain.
+% strFitStats         Validation statistics or an empty struct if checking is disabled.
+%                     Invalid dimensions or bounds raise in MATLAB/MEX. Standalone code
+%                     returns zero coefficients and scaled times, with infinite errors if enabled.
 % -------------------------------------------------------------------------------------------------------------
 %% CHANGELOG
 % 07-04-2024        Pietro Califano     First version. Validated.
@@ -54,59 +31,65 @@ end
 % 18-07-2025        Pietro Califano     Fix basis and fitting problem errors
 % 06-08-2025        Pietro Califano     Update input options to set error tols
 % 11-09-2026  Pietro Califano, Codex gpt-6    Remove unused runtime sign-switch metadata.
+% 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Stabilize domain scaling and report failed standalone fits in the statistics.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
-% checkFitChbvPoly() if check is enabled
-% EvalRecursiveChbv()
+% EvalRecursiveChbv, ScaleChebyshevDomain, checkFitChbvPoly.
 % -------------------------------------------------------------------------------------------------------------
+
+arguments (Input)
+    ui32PolyDeg        (1,1) uint32
+    dInterpDomain      (:,1) double
+    dDataMatrix        (:,:) double
+    dDomainLB          (1,1) double
+    dDomainUB          (1,1) double
+    bEnableFitCheck    (1,1) logical {coder.mustBeConst} = true
+    bEnableErrorThrow  (1,1) logical = true
+    dPercRelErrorTol   (1,1) double {mustBeNumeric} = 0.1
+end
+arguments (Output)
+    dChbvCoeffs         (:,1) double
+    dScaledInterpDomain (:,1) double
+    strFitStats         (1,1) struct
+end
 
 %% Function code
 
-% Check input dimensions
-% dDataMatrix: [L, N] where N is the number of points, L is the output vector size
-assert(size(dDataMatrix, 2) == length(dInterpDomain));
-assert(ui32PolyDeg >= 2);
+% Check dimensions and bounds before scaling or constructing the regression matrix.
+dNumSamples = numel(dInterpDomain);
+dOutputSize = size(dDataMatrix, 1);
+bDimensionsValid = size(dDataMatrix, 2) == dNumSamples && ui32PolyDeg >= 2 && ...
+    dNumSamples > ui32PolyDeg;
+bDomainValid = isfinite(dDomainLB) && isfinite(dDomainUB) && dDomainUB > dDomainLB;
+if bDimensionsValid && bDomainValid
+    dScaledInterpDomain = ScaleChebyshevDomain(dInterpDomain, dDomainLB, dDomainUB);
 
-assert(length(dInterpDomain) >= ui32PolyDeg+1);
-
-% Get size of the output vector
-ui8OutputSize = size(dDataMatrix, 1);
-
-% Allocate output matrix
-dChbvCoeffs = zeros(ui8OutputSize*(ui32PolyDeg+1), 1);
-
-if nargin < 3
-    dDomainUB = max(dInterpDomain, [], 'all');
-    dDomainLB = min(dInterpDomain, [], 'all');
-end
-
-% Compute scaled domain
-dScaledInterpDomain = (2.*dInterpDomain - (dDomainUB+dDomainLB))./(dDomainUB-dDomainLB);
-
-% Compute regressors matrix on scaled domain
-dRegrMatrix = zeros(ui32PolyDeg+1, size(dDataMatrix, 2));
-
-for idN = 1:size(dDataMatrix, 2)
-
-    % Evaluate Chebyshev polynomial at scaled point
-    dTmpChbvPoly = EvalRecursiveChbv(ui32PolyDeg, dScaledInterpDomain(idN));
-    dRegrMatrix(:, idN) = dTmpChbvPoly;
-    
-end
-
-% Compute fit coefficients matrix (transposed)
-% Xmat = Cmat * Phi: [LxN] = [LxM]*[MxN] where M: poly degree, N: number of samples, L: output vector size
-% ith Chebyshev polynomial i=1,...N, along each column
-% jth element of ith sample has coefficients along each row of Cmat
-dChbvCoeffs_matrixT = dRegrMatrix' \ dDataMatrix'; % Solve the transposed problem
-% Flatten matrix to 1D vector
-dChbvCoeffs(1:end) = dChbvCoeffs_matrixT(:);
-
-if bENABLE_FIT_CHECK == true
-        [strfitStats] = checkFitChbvPoly(ui32PolyDeg, dInterpDomain, dChbvCoeffs, ...
-            dDataMatrix, dDomainLB, dDomainUB, false, bEnableErrorThrow, dPercRelErrorTol);
+    % Build one regressor column per sample and solve the transposed system.
+    dRegrMatrix = zeros(ui32PolyDeg + 1, dNumSamples);
+    for dSample = 1:dNumSamples
+        dRegrMatrix(:, dSample) = EvalRecursiveChbv(ui32PolyDeg, dScaledInterpDomain(dSample));
+    end
+    dCoeffMatrixT = dRegrMatrix' \ dDataMatrix';
+    dChbvCoeffs = reshape(dCoeffMatrixT, dOutputSize*(ui32PolyDeg + 1), 1);
 else
-    strfitStats = struct();
+    dChbvCoeffs = zeros(dOutputSize*(ui32PolyDeg + 1), 1);
+    dScaledInterpDomain = zeros(size(dInterpDomain));
+    if coder.target('MATLAB') || coder.target('MEX')
+        assert(bDimensionsValid, 'MATLAB:assertion:failed', ...
+            'Data and time sample counts must match and exceed the degree, which must be at least two.');
+        assert(bDomainValid, 'fitChbvPolynomials:InvalidDomain', ...
+            'Interpolation bounds must be finite and strictly ordered.');
+    end
+
+    % Invalidate the checker's evaluation domain when there is no fitted series.
+    dDomainUB = dDomainLB;
 end
 
+% Keep the checked and unchecked statistics layouts separate for code generation.
+if bEnableFitCheck
+    strFitStats = checkFitChbvPoly(ui32PolyDeg, dInterpDomain, dChbvCoeffs, ...
+        dDataMatrix, dDomainLB, dDomainUB, false, bEnableErrorThrow, dPercRelErrorTol);
+else
+    strFitStats = struct();
+end
 end

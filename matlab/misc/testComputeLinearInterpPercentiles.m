@@ -6,6 +6,7 @@ function tests = testComputeLinearInterpPercentiles
 %% CHANGELOG
 % 15-11-2026  Pietro Califano, Claude Opus 5.5  Add tests of the linear-interpolation percentiles.
 % 15-11-2026  Pietro Califano, Claude Opus 5.5  Test infinite neighbors and opposite infinities.
+% 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Test interpolation between opposite finite extrema.
 % -------------------------------------------------------------------------------------------------------------
 tests = functiontests(localfunctions);
 end
@@ -74,4 +75,10 @@ end
 function testRejectsOutOfRangePercentiles(testCase)
 verifyError(testCase, @() ComputeLinearInterpPercentiles(1:5, 101), ...
     'MATLAB:validators:mustBeInRange');
+end
+
+function testOppositeFiniteExtrema(testCase)
+dExpected = [-realmax, -realmax/2, 0, realmax/2, realmax];
+dResult = ComputeLinearInterpPercentiles([-realmax, realmax], [0, 25, 50, 75, 100], uint32(2));
+verifyEqual(testCase, dResult, dExpected, 'RelTol', eps);
 end

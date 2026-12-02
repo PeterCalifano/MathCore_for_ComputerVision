@@ -1,133 +1,116 @@
-function [dChbvCoeffs, dScaledInterpDomain, dswitchIntervals, strfitStats, ui32PtrToLastCoeff] = fitAttQuatChbvPolynmials(ui32PolyDeg, ...
-                                                                                                                        dInterpDomain, ...
-                                                                                                                        dDataMatrix, ...
-                                                                                                                        dDomainLB, ...
-                                                                                                                        dDomainUB, ...
-                                                                                                                        bENABLE_FIT_CHECK, ...
-                                                                                                                        ui32PolyMaxDeg, ...
-                                                                                                                        ui32OutputSize) %#codegen
-arguments
-    ui32PolyDeg         (1, 1) uint32
-    dInterpDomain       (:, 1) double
-    dDataMatrix         (:, :) double
-    dDomainLB           (1, 1) double
-    dDomainUB           (1, 1) double
-    bENABLE_FIT_CHECK   (1, 1) logical = true
-    ui32PolyMaxDeg      (1, 1) uint32  = ui32PolyDeg;
-    ui32OutputSize      (1, 1) uint32  = size(dDataMatrix, 1);
-end
-%% PROTOTYPE
-% [dChbvCoeffs, dScaledInterpDomain, dswitchIntervals, strfitStats, ui32PtrToLastCoeff] = fitAttQuatChbvPolynmials(ui32PolyDeg, ...
-%                                                                                                                   dInterpDomain, ...
-%                                                                                                                   dDataMatrix, ...
-%                                                                                                                   dDomainLB, ...
-%                                                                                                                   dDomainUB, ...
-%                                                                                                                   bENABLE_FIT_CHECK, ...
-%                                                                                                                   ui32PolyMaxDeg, ...
-%                                                                                                                   ui32OutputSize) %#codegen
+function [dChbvCoeffs, dScaledInterpDomain, dSwitchIntervals, strFitStats, ui32PtrToLastCoeff] = ...
+    fitAttQuatChbvPolynmials(ui32PolyDeg, dInterpDomain, dDataMatrix, dDomainLB, dDomainUB, ...
+                            bEnableFitCheck, ui32PolyMaxDeg, ui32OutputSize) %#codegen
+%% SIGNATURE
+% [dChbvCoeffs, dScaledInterpDomain, dSwitchIntervals, strFitStats, ui32PtrToLastCoeff] = ...
+%     fitAttQuatChbvPolynmials(ui32PolyDeg, dInterpDomain, dDataMatrix, dDomainLB, dDomainUB, ...
+%                             bEnableFitCheck, ui32PolyMaxDeg, ui32OutputSize)
 % -------------------------------------------------------------------------------------------------------------
 %% DESCRIPTION
-% Function implementing the fitting of attitude quaternion interpolation polynomials based on Chebyshev
-% polynomial basis. The function supports automatic fitting check over a uniform grid against data points.
+% Fit Chebyshev series to sign-continuous quaternion components and keep any spare capacity zero.
+% Keep the fit-check flag constant for code generation.
+% For fixed coefficient storage, supply a constant active degree, capacity and component count.
+% An unchecked fit can take the capacity and component count at runtime with dynamic storage.
 % -------------------------------------------------------------------------------------------------------------
 %% INPUT
-% ui32PolyDeg         (1, 1) uint32
-% dInterpDomain       (:, 1) double
-% dDataMatrix         (:, :) double
-% dDomainLB           (1, 1) double
-% dDomainUB           (1, 1) double
-% bENABLE_FIT_CHECK   (1, 1) logical = true
-% ui32PolyMaxDeg      (1, 1) uint32  = ui32PolyDeg;
-% ui32OutputSize      (1, 1) uint32  = size(dDataMatrix, 1);
+% ui32PolyDeg       Active degree, at least two and less than the number of samples.
+% dInterpDomain     Column of sample times.
+% dDataMatrix       (4,N) Attitude quaternion columns.
+% dDomainLB         Finite lower interpolation bound.
+% dDomainUB         Finite upper bound, strictly greater than dDomainLB.
+% bEnableFitCheck   Check the fit when true (default).
+% ui32PolyMaxDeg    Storage capacity degree, defaulting to the active degree.
+% ui32OutputSize    Component count (4), defaulting to the number of data rows.
 % -------------------------------------------------------------------------------------------------------------
 %% OUTPUT
-% dChbvCoeffs
-% dScaledInterpDomain
-% dswitchIntervals    Sign-corrected sample-index intervals for fitting diagnostics only.
-% strfitStats
-% ui32PtrToLastCoeff
+% dChbvCoeffs         Packed active component series followed by zero padding.
+% dScaledInterpDomain Sample times in the normalized domain.
+% dSwitchIntervals    Each row gives the start of a negated run and the next sample after
+%                     it, or the last sample if the run reaches the end.
+% strFitStats         Validation statistics or an empty struct if checking is disabled.
+% ui32PtrToLastCoeff  Number of active coefficients. Invalid dimensions or bounds raise
+%                     in MATLAB/MEX. Standalone code returns zero coefficients, zero scaled
+%                     times, empty intervals, and zero active count, with failed statistics if enabled.
 % -------------------------------------------------------------------------------------------------------------
 %% CHANGELOG
 % 08-05-2024        Pietro Califano     fitChbvPolynomials specification for Attitude quaternions, with error checks.
 % 01-02-2025        Pietro Califano     Minor changes for better compatibility with fncs of toolbox
 % 18-07-2025        Pietro Califano     Fix basis and fitting problem errors
 % 11-09-2026  Pietro Califano, Codex gpt-6    Remove unused runtime sign-switch metadata.
+% 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Pack active coefficients, retain sign runs and support runtime and fixed storage.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
-% fixQuatSignDiscontinuity()
-% EvalRecursiveChbv()
-% checkFitChbvPoly() if check is enabled
+% fixQuatSignDiscontinuity, fitChbvPolynomials, checkFitChbvPoly.
 % -------------------------------------------------------------------------------------------------------------
+
+arguments (Input)
+    ui32PolyDeg        (1,1) uint32
+    dInterpDomain      (:,1) double
+    dDataMatrix        (:,:) double
+    dDomainLB          (1,1) double
+    dDomainUB          (1,1) double
+    bEnableFitCheck    (1,1) logical {coder.mustBeConst} = true
+    ui32PolyMaxDeg     (1,1) uint32 = ui32PolyDeg
+    ui32OutputSize     (1,1) uint32 = size(dDataMatrix, 1)
+end
+arguments (Output)
+    dChbvCoeffs         (:,1) double
+    dScaledInterpDomain (:,1) double
+    dSwitchIntervals    (:,2) double
+    strFitStats         (1,1) struct
+    ui32PtrToLastCoeff  (1,1) uint32
+end
 
 %% Function code
 
-% Check input dimensions
-% i_dDataMatrix: [L, N] where N is the number of points, L is the output vector size
-assert(size(dDataMatrix, 2) == length(dInterpDomain));
-assert(ui32PolyDeg >= 2);
+% Check the active series and the domain before fitting or indexing into capacity.
+dNumSamples = numel(dInterpDomain);
+bDimensionsValid = size(dDataMatrix, 1) == 4 && ui32OutputSize == 4 && ...
+    size(dDataMatrix, 2) == dNumSamples && ui32PolyDeg >= 2 && ...
+    dNumSamples > ui32PolyDeg && ui32PolyDeg <= ui32PolyMaxDeg;
+bDomainValid = isfinite(dDomainLB) && isfinite(dDomainUB) && dDomainUB > dDomainLB;
+dChbvCoeffs = zeros(ui32OutputSize*(ui32PolyMaxDeg + 1), 1);
 
-assert(length(dInterpDomain) >= ui32PolyDeg +1);
-
-% Allocate output matrix
-ui32PtrToLastCoeff = ui32OutputSize * (ui32PolyMaxDeg+1);
-dChbvCoeffs = zeros(ui32PtrToLastCoeff, 1);
-
-if nargin < 3
-    dDomainUB = max(dInterpDomain, [], 'all');
-    dDomainLB = min(dInterpDomain, [], 'all');
-end
-
-% AUTOMATIC CHECK AND FIX OF DISCONTINUITIES
-[dDataMatrix, bIsSignSwitched, ui8howManySwitches, ...
-    bsignSwitchDetectionMask] = fixQuatSignDiscontinuity(transpose(dDataMatrix));
-
-% Determine sign switch intervals
-dswitchIntervals = zeros(ui8howManySwitches, 2);
-
-if ui8howManySwitches > 0
-    switchesIDs = find(bsignSwitchDetectionMask, ui8howManySwitches);
-    dswitchIntervals(:, 1) = switchesIDs;
-
-    howManySamples = length(bIsSignSwitched);
-
-    for idC = 1:ui8howManySwitches
-        idtmp = switchesIDs(idC);
-        while idtmp < howManySamples && bIsSignSwitched(idtmp) == 1
-            idtmp = idtmp + 1;
+if bDimensionsValid && bDomainValid
+    % Resolve sample signs and preserve the original interval-end convention.
+    [dFitData, bIsSignSwitched, ~, bRunStarts] = ...
+        fixQuatSignDiscontinuity(transpose(dDataMatrix));
+    dStartIndices = find(bRunStarts);
+    dSwitchIntervals = zeros(numel(dStartIndices), 2);
+    dSwitchIntervals(:, 1) = dStartIndices;
+    for dRun = 1:numel(dStartIndices)
+        dEnd = dStartIndices(dRun);
+        while dEnd < dNumSamples && bIsSignSwitched(dEnd)
+            dEnd = dEnd + 1;
         end
-        dswitchIntervals(idC, 2) = idtmp;
+        dSwitchIntervals(dRun, 2) = dEnd;
     end
-end
 
-% Compute scaled domain
-dScaledInterpDomain = (2.*dInterpDomain - (dDomainUB+dDomainLB))./(dDomainUB-dDomainLB);
-
-% Compute regressors matrix on scaled domain
-dRegrMatrix = zeros(ui32PolyDeg+1, size(dDataMatrix, 2));
-
-for idN = 1:size(dDataMatrix, 2)
-
-    % Evaluate Chebyshev polynomial at scaled point
-    dTmpChbvPoly = EvalRecursiveChbv(ui32PolyDeg, dScaledInterpDomain(idN));
-    dRegrMatrix(:, idN) = dTmpChbvPoly;
-    
-end
-
-% Compute fit coefficients matrix (transposed)
-% Xmat = Cmat * Phi: [LxN] = [LxM]*[MxN] where M: poly degree, N: number of samples, L: output vector size
-% ith Chebyshev polynomial i=1,...N, along each column
-% jth element of ith sample has coefficients along each row of Cmat
-dChbvCoeffs_matrixT = dRegrMatrix' \ dDataMatrix'; % Solve the transposed problem
-% Flatten matrix to 1D vector
-dChbvCoeffs(1:ui32PtrToLastCoeff) = dChbvCoeffs_matrixT(:);
-
-%% Automatic error check
-if bENABLE_FIT_CHECK == true
-    [strfitStats] = checkFitChbvPoly(ui32PolyDeg, dInterpDomain, dChbvCoeffs, ...
-        dDataMatrix, dDomainLB, dDomainUB, true, true);
+    % Fit the corrected components and place them in the contiguous active prefix.
+    [dActiveCoeffs, dScaledInterpDomain] = fitChbvPolynomials(ui32PolyDeg, ...
+        dInterpDomain, dFitData, dDomainLB, dDomainUB, false);
+    ui32PtrToLastCoeff = ui32OutputSize*(ui32PolyDeg + 1);
+    dChbvCoeffs(1:ui32PtrToLastCoeff) = dActiveCoeffs;
 else
-    strfitStats = struct();
+    dScaledInterpDomain = zeros(size(dInterpDomain));
+    dSwitchIntervals = zeros(0, 2);
+    ui32PtrToLastCoeff = uint32(0);
+    if coder.target('MATLAB') || coder.target('MEX')
+        assert(bDimensionsValid, 'fitAttQuatChbvPolynmials:InvalidDimensions', ...
+            'Provide four components, matching sample counts and sufficient degree capacity.');
+        assert(bDomainValid, 'fitAttQuatChbvPolynmials:InvalidDomain', ...
+            'Interpolation bounds must be finite and strictly ordered.');
+    end
+
+    % Propagate a failed fit through the same statistics layout without evaluating it.
+    dDomainUB = dDomainLB;
+    dFitData = dDataMatrix;
 end
 
-
+if bEnableFitCheck
+    strFitStats = checkFitChbvPoly(ui32PolyDeg, dInterpDomain, dChbvCoeffs, ...
+        dFitData, dDomainLB, dDomainUB, true, true);
+else
+    strFitStats = struct();
+end
 end

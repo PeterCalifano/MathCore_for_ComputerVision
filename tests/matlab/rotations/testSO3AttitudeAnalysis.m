@@ -14,7 +14,7 @@ function tests = testSO3AttitudeAnalysis
 % -------------------------------------------------------------------------------------------------------------
 %% CHANGELOG
 % 13-08-2026  Pietro Califano, Codex gpt-5.6     First implementation.
-% 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Verify signed near-pi log axes and isolate the random stream.
+% 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Compare signed near-pi logs with an independent exponential and isolate the random stream.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % ComputeSO3AttitudeError, ComputeRPY321FromDCM, MapRightLocalRotCovToErrorLog,
@@ -152,26 +152,22 @@ verifyLessThan(testCase, norm(dEmpiricalCovariance - dMappedCovariance, 'fro') /
     norm(dMappedCovariance, 'fro'), 0.035);
 end
 
-function testSignedLogAxesAcrossPiBranch(testCase)
-% Vary the dominant coordinate and exercise the signed axis on both sides of the 1e-6 rad branch.
+function testSignedLogAxesNearPi(testCase)
+% Vary the dominant axis and both signs in independent matrix exponentials near pi.
 dAxes = [3, 1, 1; -1, -3, 2; 2, 2, -3] / sqrt(14);
-dAngleGaps = [4.0e-7, 2.0e-5];
-% Allow for trace-based angle rounding and the theta/sin(theta) scale outside the near-pi branch.
-dAngleTolerances = [7.0e-9, 8.0e-6];
 for dColumn = 1:size(dAxes, 2)
     dAxis = dAxes(:, dColumn);
     dGenerator = [0, -dAxis(3), dAxis(2); dAxis(3), 0, -dAxis(1); -dAxis(2), dAxis(1), 0];
-    for dGapIndex = 1:numel(dAngleGaps)
-        dExpectedAngle = pi - dAngleGaps(dGapIndex);
+    for dAngleGap = [4.0e-7, 2.0e-5]
+        dExpectedAngle = pi - dAngleGap;
         for dSign = [-1, 1]
             dDCM = expm(dSign * dExpectedAngle * dGenerator);
             dRecoveredVector = LogMap_SO3toR3(dDCM);
             dRecoveredAngle = norm(dRecoveredVector);
 
             verifyEqual(testCase, dRecoveredVector / dRecoveredAngle, dSign * dAxis, ...
-                'AbsTol', 3.0e-10);
-            verifyEqual(testCase, dRecoveredAngle, dExpectedAngle, ...
-                'AbsTol', dAngleTolerances(dGapIndex));
+                'AbsTol', 8 * eps);
+            verifyEqual(testCase, dRecoveredAngle, dExpectedAngle, 'AbsTol', 16 * eps);
         end
     end
 end
