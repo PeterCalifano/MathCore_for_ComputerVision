@@ -1,79 +1,84 @@
 function dQuatRot = DCM2quatSeq(dDCM, bIS_VSRPplus) %#codegen
-arguments (Input)
-    dDCM          (3,3,:) {mustBeNumeric} 
-    bIS_VSRPplus  (1,1) {islogical, isscalar} = true
-end
-arguments (Output)
-    dQuatRot (4,:)
-end
-%% PROTOTYPE
-% dQuatRot = DCM2quat(dDCM, bIS_VSRPplus)%#codegen
+%% SIGNATURE
+% dQuatRot = DCM2quatSeq(dDCM, bIS_VSRPplus)
 % -------------------------------------------------------------------------------------------------------------
 %% DESCRIPTION
-% Function converting a DCM to Attitude quaternion. Conversion occurs
-% according to JPL convention. Set bIS_JPL_CONV = false if Hamilton
-% convention is being used. The conversion is made numerically optimal.
-% Multiple DCM are automatically converted to a quaternion sequence.
-% REFERENCE:
-% 1) Section 2.9.3, page 48, Fundamentals of Spacecraft Attitude 
-% Determination and Control, Markley, Crassidis, 2014
+% Convert proper passive DCM pages to unit quaternions (Markley and Crassidis, section 2.9.3).
+% The caller supplies validated DCMs for this batch entry point in all targets.
+% Integer pages are converted to double before extracting signed components.
 % -------------------------------------------------------------------------------------------------------------
 %% INPUT
-% dDCM:         [3, 3, Nseq]  Input rotation matrix to convert. Nseq is
-%                              the number of quaternions in the sequence. 
-% bIS_VSRPplus: [1]  Boolean flag indicating the convention of the
-%                      quaternion. 1: VSRPplus, 0: SVRPplus (as MATLAB)
+% dDCM         (3,3,N) Proper DCM pages.
+% bIS_VSRPplus (1,1) True for scalar last (VSRP+, default), false for scalar first (SVRP+).
 % -------------------------------------------------------------------------------------------------------------
 %% OUTPUT
-% dQuatRot:     [4, Nseq]  Output quaternion sequence
+% dQuatRot     (4,N) Unit quaternion columns.
 % -------------------------------------------------------------------------------------------------------------
 %% CHANGELOG
 % 16-12-2023    Pietro Califano     Coded from reference. Validated against
 %                                   MATLAB library.
+% 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Promote integer pages and document the validated-input contract.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
-% [-]
+% None.
 % -------------------------------------------------------------------------------------------------------------
+
+arguments (Input)
+    dDCM         (3,3,:) {mustBeNumeric}
+    bIS_VSRPplus (1,1) {islogical, isscalar} = true
+end
+arguments (Output)
+    dQuatRot (4,:)
+end
+
 %% Function code
+
+% Prevent saturating integer arithmetic from removing signed components.
+if isinteger(dDCM)
+    dMatrix = double(dDCM);
+else
+    dMatrix = dDCM;
+end
+
 % Quaternion output initialization
-Nquats = size(dDCM, 3);
-dQuatRot = coder.nullcopy(zeros(4, Nquats));
+dNumQuats = size(dMatrix, 3);
+dQuatRot = coder.nullcopy(zeros(4, dNumQuats));
 
-for idV = 1:Nquats
+for dPage = 1:dNumQuats
     % Compute trace of DCM
-    trDCM = trace(dDCM(:, :, idV));
+    dTrace = trace(dMatrix(:, :, dPage));
 
-    [~, idMax] = max([dDCM(1,1, idV), dDCM(2,2, idV), dDCM(3,3, idV), trDCM]);
+    [~, dDominantIndex] = max([dMatrix(1, 1, dPage), dMatrix(2, 2, dPage), dMatrix(3, 3, dPage), dTrace]);
 
     % Adjust computation case for numerical accuracy to convert DCM to NON
     % UNITARY QUATERNION
-    switch idMax
+    switch dDominantIndex
         case 4
             % Scalar part is max
-            dQuatRot(:, idV) = [dDCM(2, 3, idV) - dDCM(3, 2, idV);
-                dDCM(3, 1, idV) - dDCM(1, 3, idV);
-                dDCM(1, 2, idV) - dDCM(2, 1, idV);
-                1 + trDCM];
+            dQuatRot(:, dPage) = [dMatrix(2, 3, dPage) - dMatrix(3, 2, dPage);
+                dMatrix(3, 1, dPage) - dMatrix(1, 3, dPage);
+                dMatrix(1, 2, dPage) - dMatrix(2, 1, dPage);
+                1 + dTrace];
         case 3
             % Third vector component is max
-            dQuatRot(:, idV) = [dDCM(3, 1, idV) + dDCM(1, 3, idV);
-                                  dDCM(3, 2, idV) + dDCM(2, 3, idV);
-                                  1 + 2*dDCM(3, 3, idV) - trDCM;
-                                  dDCM(1, 2, idV) - dDCM(2, 1, idV)];
+            dQuatRot(:, dPage) = [dMatrix(3, 1, dPage) + dMatrix(1, 3, dPage);
+                                  dMatrix(3, 2, dPage) + dMatrix(2, 3, dPage);
+                                  1 + 2*dMatrix(3, 3, dPage) - dTrace;
+                                  dMatrix(1, 2, dPage) - dMatrix(2, 1, dPage)];
                   
         case 2
             % Second vector component is max
-            dQuatRot(:, idV) = [dDCM(2, 1, idV) + dDCM(1, 2, idV);
-                1 + 2*dDCM(2, 2, idV) - trDCM;
-                dDCM(2, 3, idV) + dDCM(3, 2, idV);
-                dDCM(3, 1, idV) - dDCM(1, 3, idV)];
+            dQuatRot(:, dPage) = [dMatrix(2, 1, dPage) + dMatrix(1, 2, dPage);
+                1 + 2*dMatrix(2, 2, dPage) - dTrace;
+                dMatrix(2, 3, dPage) + dMatrix(3, 2, dPage);
+                dMatrix(3, 1, dPage) - dMatrix(1, 3, dPage)];
 
         case 1
             % First vector component is max
-            dQuatRot(:, idV) = [1 + 2*dDCM(1, 1, idV) - trDCM;
-                dDCM(1, 2, idV) + dDCM(2, 1, idV);
-                dDCM(1, 3, idV) + dDCM(3, 1, idV);
-                dDCM(2, 3, idV) - dDCM(3, 2, idV)];
+            dQuatRot(:, dPage) = [1 + 2*dMatrix(1, 1, dPage) - dTrace;
+                dMatrix(1, 2, dPage) + dMatrix(2, 1, dPage);
+                dMatrix(1, 3, dPage) + dMatrix(3, 1, dPage);
+                dMatrix(2, 3, dPage) - dMatrix(3, 2, dPage)];
     end
 
 end
@@ -81,21 +86,11 @@ end
 % Normalize quaternion
 dQuatRot = dQuatRot./vecnorm(dQuatRot, 2, 1);
 
-% Assign quaternion components depending on quaternion convention
-if bIS_VSRPplus == false
-    % SVRPplus convention (false) --> SWAP
+% Move the scalar component to the front for the SVRP+ convention.
+if ~bIS_VSRPplus
     dQuatRot = [dQuatRot(4, :);
-                  dQuatRot(1, :);
-                  dQuatRot(2, :);
-                  dQuatRot(3, :)];
-
-elseif bIS_VSRPplus == true
-    % VSRPplus convention (false). DO NOTHING: DEFAULT
-    %     dQuatRot(1) = qv1;
-    %     dQuatRot(2) = qv2;
-    %     dQuatRot(3) = qv3;
-    %     dQuatRot(4) = qs ;
+                dQuatRot(1, :);
+                dQuatRot(2, :);
+                dQuatRot(3, :)];
 end
-
 end
-

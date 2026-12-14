@@ -14,6 +14,7 @@ function tests = testRotationVectorToDCM
 % -------------------------------------------------------------------------------------------------------------
 %% CHANGELOG
 % 09-09-2026  Pietro Califano, Codex gpt-6    Validate optional left-Jacobian output.
+% 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Test tiny rotations, the single-precision Jacobian and the large-angle unit-axis path.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % RotationVectorToDCM, ComputeFiniteDiffJacobian, skewSymm, ValidateDCM, DCM2quat.
@@ -85,4 +86,32 @@ for dScale = [1e-8, 0.3, -2.1]
         0,1,'ArrayValued',true,'AbsTol',1e-13);
     verifyEqual(testCase, dJacobian, dExpected, 'AbsTol', 2e-14);
 end
+end
+
+function testRepresentableTinyRotation(testCase)
+dDCM = RotationVectorToDCM([eps; 0; 0], 1e-4);
+verifyEqual(testCase, dDCM(3, 2), eps);
+verifyEqual(testCase, dDCM(2, 3), -eps);
+end
+
+function testZeroThresholdKeepsTinyJacobian(testCase)
+[~, dJacobian] = RotationVectorToDCM([1e-9; 0; 0], 0);
+verifyEqual(testCase, dJacobian(3, 2), 5e-10, 'AbsTol', 1e-25);
+end
+
+function testSingleSmallAngleJacobianAtDefaultThreshold(testCase)
+dRotationVector = single([2e-4; 0; 0]);
+[~, dJacobian] = RotationVectorToDCM(dRotationVector);
+dAngle = double(dRotationVector(1));
+% Integrate the double-precision X-axis rotation from zero to the requested angle.
+dExpected = integral(@(dFraction) sin(dFraction * dAngle), 0, 1);
+verifyEqual(testCase, double(dJacobian(3, 2)), dExpected, 'AbsTol', 2e-11);
+end
+
+function testHugeFiniteXAxisAngle(testCase)
+dAngle = 1e200;
+[dDCM, dJacobian] = RotationVectorToDCM([dAngle; 0; 0], 1e-4);
+dExpected = [1, 0, 0; 0, cos(dAngle), -sin(dAngle); 0, sin(dAngle), cos(dAngle)];
+verifyEqual(testCase, dDCM, dExpected, 'AbsTol', eps);
+verifyEqual(testCase, dJacobian, diag([1, 0, 0]), 'AbsTol', 2e-200);
 end

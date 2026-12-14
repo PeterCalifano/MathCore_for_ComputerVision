@@ -1,32 +1,34 @@
-function [dRotatedCovBlock] = RotateCovBlock(dRotMatrix, dCovMatrix)
-arguments
-    dRotMatrix  (3,3) double
-    dCovMatrix  (3,3) double
-end
+function dRotatedCovBlock = RotateCovBlock(dRotMatrix, dCovMatrix)
 %% SIGNATURE
-% [objPerfMonitor] = ComputeSmoothedFullSolution(objGraphEstimator, objModeManager, objPerfMonitor)
+% dRotatedCovBlock = RotateCovBlock(dRotMatrix, dCovMatrix)
 % -------------------------------------------------------------------------------------------------------------
 %% DESCRIPTION
-% Function computing the entire smoothed solution of pose, velocity and target map from estimator object.
+% Rotate a three-dimensional covariance by the congruence R * P * transpose(R).
 % -------------------------------------------------------------------------------------------------------------
 %% INPUT
-% objGraphEstimator       (1,1) {mustBeA(objGraphEstimator, ["gtsam.ISAM2", "CGraphEstimator"])} % GTSAM/nav-backend
-% objModeManager          (1,1) {mustBeA(objModeManager, "CModeManager")} % In nav-backend/SimulationGears_for_SpaceNav
-% objPerfMonitor          (1,1) {mustBeA(objPerfMonitor, "SPerfMonitor")} % In nav-backend
+% dRotMatrix       (3,3) Rotation from the input covariance frame to the output frame.
+% dCovMatrix       (3,3) Covariance in the input frame.
 % -------------------------------------------------------------------------------------------------------------
 %% OUTPUT
-% objPerfMonitor          (1,1) {mustBeA(objPerfMonitor, "SPerfMonitor")} % In nav-backend
+% dRotatedCovBlock (3,3) Covariance in the output frame.
 % -------------------------------------------------------------------------------------------------------------
 %% CHANGELOG
 % 12-09-2025    Pietro Califano     First implementation.
-% 24-11-2025    Pietro Califano     Extend and split between incrementally smoothed and post-processed batch
-%                                   solution (by further optimizing using DogLeg); add keyframes time index
+% 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Describe the covariance congruence and its frame convention.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
-% gtsam library implementation
+% None.
 % -------------------------------------------------------------------------------------------------------------
 
+arguments (Input)
+    dRotMatrix (3,3) double
+    dCovMatrix (3,3) double
+end
+arguments (Output)
+    dRotatedCovBlock (3,3) double
+end
+
+%% Function code
 
 dRotatedCovBlock = dRotMatrix * dCovMatrix * transpose(dRotMatrix);
-
 end

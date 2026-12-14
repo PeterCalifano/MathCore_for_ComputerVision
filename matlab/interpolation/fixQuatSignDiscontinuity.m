@@ -1,23 +1,21 @@
-function [dDataMatrix, bIsSignSwitched, ui8howManySwitches, ...
-                bSignSwitchDetectionMask] = fixQuatSignDiscontinuity(dQuat_fromAtoB) %#codegen
-arguments
-    dQuat_fromAtoB (:, 4) double {mustBeNumeric}
-end
-%% PROTOTYPE
-% [dDataMatrix, bIsSignSwitched, ui8howManySwitches, bsignSwitchDetectionMask] =...
-%                                                fixQuatSignDiscontinuity(dQuat_fromAtoB) %#codegen
+function [dDataMatrix, bIsSignSwitched, ui32NumSwitches, ...
+          bSignSwitchDetectionMask] = fixQuatSignDiscontinuity(dQuatSamples) %#codegen
+%% SIGNATURE
+% [dDataMatrix, bIsSignSwitched, ui32NumSwitches, bSignSwitchDetectionMask] = ...
+%     fixQuatSignDiscontinuity(dQuatSamples)
 % -------------------------------------------------------------------------------------------------------------
 %% DESCRIPTION
-% What the function does
+% Unwrap quaternion signs to keep adjacent samples in the same hemisphere when possible.
+% Keep the supplied sign if the dot product against the previous corrected sample is zero.
 % -------------------------------------------------------------------------------------------------------------
 %% INPUT
-% dQuat_fromAtoB
+% dQuatSamples             (N,4) Real unit quaternion rows in a consistent convention.
 % -------------------------------------------------------------------------------------------------------------
 %% OUTPUT
-% dDataMatrix
-% bIsSignSwitched
-% ui8howManySwitches
-% bsignSwitchDetectionMask
+% dDataMatrix              (4,N) Corrected quaternion columns.
+% bIsSignSwitched          (N,1) True at each negated sample.
+% ui32NumSwitches          (1,1) Number of contiguous runs of negated samples.
+% bSignSwitchDetectionMask (N,1) True at the first sample of each run.
 % -------------------------------------------------------------------------------------------------------------
 %% CHANGELOG
 % 02-05-2024    Pietro Califano     Adapted from testChebyshevInterpolation script.
@@ -27,55 +25,40 @@ end
 % 06-08-2025    Pietro Califano     [HOTFIX] Replace sign switch detection method with more robust one.
 %                                   Previous method was failing in case any of smooth zero crossing of 
 %                                   any of the components!
+% 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Choose signs by adjacent dot product and widen the sign-run count.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
-% [-]
+% None.
 % -------------------------------------------------------------------------------------------------------------
+
+arguments (Input)
+    dQuatSamples (:,4) double {mustBeNumeric}
+end
+arguments (Output)
+    dDataMatrix              (4,:) double
+    bIsSignSwitched          (:,1) logical
+    ui32NumSwitches          (1,1) uint32
+    bSignSwitchDetectionMask (:,1) logical
+end
 
 %% Function code
 
-% Sign discontinuity detector and fix (ATTITUDE QUATERNION ONLY)
+% Keep the initial sign and allocate per-sample run metadata.
+dNumSamples = size(dQuatSamples, 1);
+bSignSwitchDetectionMask = false(dNumSamples, 1);
+bIsSignSwitched = false(dNumSamples, 1);
+ui32NumSwitches = uint32(0);
 
-% Initialize output variables
-ui32NumOfTimes      = uint32(size(dQuat_fromAtoB, 1));
-ui8howManySwitches  = uint8(0);
-
-bSignSwitchDetectionMask = false(ui32NumOfTimes, 1);
-bIsSignSwitched          = false(ui32NumOfTimes, 1);
-
-bIsNewJump = true;
-% Loop through signal timestamps to detect jumps
-for idT = 1:ui32NumOfTimes
-
-    if idT > 1
-        % Check sign change of the max component of the quaternion 
-        [~, ui32MaxCompIdx] = max( abs( dQuat_fromAtoB(idT,:) ) );
-
-        % Check if product of previous timestamp and current has negative sign
-        if dQuat_fromAtoB(idT, ui32MaxCompIdx) * dQuat_fromAtoB(idT-1,ui32MaxCompIdx) < 0
-            % Jump detected: switch sign
-            dQuat_fromAtoB(idT,:) = - dQuat_fromAtoB(idT,:);
-
-            bIsSignSwitched(idT) = true;
-
-            if bIsNewJump
-                % Add entry in detection mask (now mainly for legacy and debug reasons)
-                bSignSwitchDetectionMask(idT) = true;
-                ui8howManySwitches = ui8howManySwitches + 1;
-                bIsNewJump = false;
-            end
-        else
-            bIsNewJump = true;
+% Resolve each sample against the preceding corrected quaternion.
+for dSample = 2:dNumSamples
+    if real(dot(dQuatSamples(dSample - 1, :), dQuatSamples(dSample, :))) < 0
+        dQuatSamples(dSample, :) = -dQuatSamples(dSample, :);
+        bIsSignSwitched(dSample) = true;
+        if ~bIsSignSwitched(dSample - 1)
+            bSignSwitchDetectionMask(dSample) = true;
+            ui32NumSwitches = ui32NumSwitches + 1;
         end
     end
-
 end
-
-assert(sum(all(ischange(sign(dQuat_fromAtoB)), 2) == true) == 0, ...
-    'Something may have gone wrong in fixing the discontinuity!')
-
-% Extract three components of the quaternion
-dDataMatrix = dQuat_fromAtoB';
-
-
+dDataMatrix = dQuatSamples';
 end
