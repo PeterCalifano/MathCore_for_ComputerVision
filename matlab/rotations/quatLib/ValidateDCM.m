@@ -3,20 +3,20 @@ function [bValidity] = ValidateDCM(dDCM, dTol, bAssertOnInvalid)%#codegen
 % [bValidity] = ValidateDCM(dDCM, dTol, bAssertOnInvalid)%#codegen
 % -------------------------------------------------------------------------------------------------------------
 %% DESCRIPTION
-% Check whether dDCM is a valid direction cosine matrix. A valid DCM is real-valued and finite, each column
-% has unit norm within dTol (abs(dot(Ci, Ci) - 1) <= dTol), the columns are pairwise orthogonal within dTol
-% (abs(dot(Ci, Cj)) <= dTol for i < j), and they are right-handed within dTol
+% Check whether dDCM is a valid direction cosine matrix. A valid DCM is a real-valued and finite 3x3 matrix,
+% each column has unit norm within dTol (abs(dot(Ci, Ci) - 1) <= dTol), the columns are pairwise orthogonal
+% within dTol (abs(dot(Ci, Cj)) <= dTol for i < j), and they are right-handed within dTol
 % (norm(cross(C1, C2) - C3) <= dTol).
 % The function has two branches, selected by bAssertOnInvalid:
 % - true (default), assert branch: in MATLAB and MEX, assert on the first failed condition, in the order
-%   real-valued, finite, unit norm, pairwise orthogonal, right-handed. Generated code does not assert and only
-%   returns bValidity.
-% - false, output branch: return bValidity and never assert or error on an invalid matrix, in MATLAB, MEX
-%   or generated code. Use it to test a matrix as a predicate.
+%   3x3 size, real-valued, finite, unit norm, pairwise orthogonal, right-handed. Generated code does not
+%   assert and only returns bValidity.
+% - false, output branch: return bValidity and never assert or error on an invalid numeric input of any size,
+%   in MATLAB, MEX or generated code. Use it to test a matrix as a predicate.
 % Integer inputs are promoted to double. bAssertOnInvalid must be constant for code generation.
 % -------------------------------------------------------------------------------------------------------------
 %% INPUT
-% dDCM              (3,3) {mustBeNumeric}, matrix to check
+% dDCM              {mustBeNumeric}, matrix to check; any size other than 3x3 is invalid
 % dTol              (1,1) {mustBePositive} = eps('single'), tolerance of the unit-norm, orthogonality and
 %                   cross-product checks
 % bAssertOnInvalid  (1,1) logical {coder.mustBeConst} = true, compile-time flag: true asserts on an invalid
@@ -35,13 +35,15 @@ function [bValidity] = ValidateDCM(dDCM, dTol, bAssertOnInvalid)%#codegen
 % 08-11-2026    Pietro Califano, Claude Opus 5.5    Check pairwise column orthogonality: the cross product
 %                                                   alone accepts a column 1-2 angle error up to sqrt(2*dTol).
 % 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Promote integer inputs and short-circuit in diagnostic order.
+% 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Treat a non-3x3 input as invalid: the output branch returns
+%                                                 false instead of raising a size validation error.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % [-]
 % -------------------------------------------------------------------------------------------------------------
 
 arguments (Input)
-    dDCM              (3,3) {mustBeNumeric}
+    dDCM              {mustBeNumeric}
     dTol              (1,1) {mustBePositive} = eps('single')
     bAssertOnInvalid  (1,1) logical {coder.mustBeConst} = true
 end
@@ -53,6 +55,15 @@ end
 
 bAssertInHost = bAssertOnInvalid && (coder.target('MATLAB') || coder.target('MEX'));
 bValidity = false;
+
+% Reject an input that is not 3x3 before reading its columns.
+if ~isequal(size(dDCM), [3, 3])
+    if bAssertInHost
+        % Defer rejection of a fixed-size MEX specialization to the call.
+        assert(coder.ignoreConst(false), 'ERROR: invalid DCM. Must be 3x3.');
+    end
+    return
+end
 
 % Reject non-real or nonfinite inputs before constructing column products.
 if ~isreal(dDCM)
@@ -69,11 +80,12 @@ if ~all(isfinite(dDCM), 'all')
     return
 end
 
-% Promote integers before dot and cross while retaining floating-point precision.
+% Promote integers before dot and cross while retaining floating-point precision. Constant indices give
+% generated code a fixed 3x3 matrix for a variable-size input.
 if isinteger(dDCM)
-    dMatrix = double(dDCM);
+    dMatrix = double(dDCM(1:3, 1:3));
 else
-    dMatrix = dDCM;
+    dMatrix = dDCM(1:3, 1:3);
 end
 dCol1 = dMatrix(:, 1);
 dCol2 = dMatrix(:, 2);

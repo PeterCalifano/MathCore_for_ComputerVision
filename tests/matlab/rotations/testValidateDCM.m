@@ -17,6 +17,7 @@ function tests = testValidateDCM
 % 08-11-2026  Pietro Califano, Claude Opus 5.5    Test the assert and output branches of ValidateDCM.
 % 08-11-2026  Pietro Califano, Claude Opus 5.5    Test the rejection of non-orthogonal unit columns.
 % 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Cover integer identity and invalid integer columns.
+% 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Cover inputs that are not 3x3 in both branches.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % ValidateDCM.
@@ -157,4 +158,30 @@ verifyTrue(testCase, ValidateDCM(int8(eye(3)), eps, false));
 verifyTrue(testCase, ValidateDCM(int8(eye(3)), eps, true));
 verifyFalse(testCase, ValidateDCM(uint8(zeros(3)), eps, false));
 verifyError(testCase, @() ValidateDCM(uint8(zeros(3)), eps, true), ?MException);
+end
+
+function testOutputBranchReturnsFalseForWrongSize(testCase)
+% A predicate call rejects every input that is not 3x3, including a scalar and an empty matrix.
+cellWrongSizes = {eye(2), eye(4), ones(1, 9), 1.0, zeros(3, 0), [], cat(3, eye(3), eye(3)), single(eye(2))};
+
+for idInput = 1:numel(cellWrongSizes)
+    bValidity = verifyWarningFree(testCase, @() ValidateDCM(cellWrongSizes{idInput}, eps('single'), false));
+    verifyClass(testCase, bValidity, 'logical');
+    verifyFalse(testCase, bValidity);
+end
+end
+
+function testAssertBranchErrorsOnWrongSize(testCase)
+% The assert branch names the size failure before any value check.
+cellWrongSizes = {eye(2), 1.0, diag([1i, -1i])};
+
+for idInput = 1:numel(cellWrongSizes)
+    charMessage = '';
+    try
+        ValidateDCM(cellWrongSizes{idInput}, eps('single'), true);
+    catch objException
+        charMessage = objException.message;
+    end
+    verifySubstring(testCase, charMessage, '3x3');
+end
 end
