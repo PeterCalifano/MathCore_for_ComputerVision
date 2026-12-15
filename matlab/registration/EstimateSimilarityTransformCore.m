@@ -2,18 +2,18 @@ function strSimilarity = EstimateSimilarityTransformCore(dSourcePoints, ...
                                                          dTargetPoints, ...
                                                          dWeights, ...
                                                          bEstimateScale, ...
-                                                         bUseHuberLoss, ...
+                                                         enumLoss, ...
                                                          dHuberTuning, ...
                                                          ui32MaxIterations, ...
                                                          dRelativeTolerance) %#codegen
 %% SIGNATURE
 % strSimilarity = EstimateSimilarityTransformCore(dSourcePoints, dTargetPoints, dWeights, bEstimateScale, ...
-%     bUseHuberLoss, dHuberTuning, ui32MaxIterations, dRelativeTolerance)
+%     enumLoss, dHuberTuning, ui32MaxIterations, dRelativeTolerance)
 % -------------------------------------------------------------------------------------------------------------
 %% DESCRIPTION
 % Positional MATLAB Coder entry point of EstimateSimilarityTransform. It fits target = s*R*source + t with
 % positive s and a proper rotation R (Umeyama, 1991, IEEE Trans. Pattern Anal. Mach. Intell.) and applies
-% the radial Huber loss by IRLS when requested. EstimateSimilarityTransform documents the loss, the
+% the radial Huber loss by IRLS when enumLoss is HUBER. EstimateSimilarityTransform documents the loss, the
 % reweighting and the convergence test. This function validates the values of its typed inputs. The
 % caller converts the inputs to these classes.
 % Only positively weighted pairs enter the fit, the rank test and the weighted sums. Zero-weight pairs
@@ -23,7 +23,7 @@ function strSimilarity = EstimateSimilarityTransformCore(dSourcePoints, ...
 % dSourcePoints, dTargetPoints   Real finite 3-by-N double point columns with N >= 3.
 % dWeights                      Finite nonnegative 1-by-N double weights, at least three positive.
 % bEstimateScale                Estimate the scale when true. False fixes s = 1.
-% bUseHuberLoss                 Use the radial Huber loss when true, the squared loss otherwise.
+% enumLoss                      EnumSimilarityFitLoss member: SQUARED or HUBER.
 % dHuberTuning                  Positive finite Huber cutoff multiplier k.
 % ui32MaxIterations             Cap on Huber refits, at least one.
 % dRelativeTolerance            Positive finite relative Huber convergence tolerance.
@@ -36,9 +36,10 @@ function strSimilarity = EstimateSimilarityTransformCore(dSourcePoints, ...
 %% CHANGELOG
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Move the fit into a positional Coder entry point.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Exclude zero-weight pairs from the rank test and sums.
+% 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Select the loss with EnumSimilarityFitLoss.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
-% None.
+% EnumSimilarityFitLoss.
 % -------------------------------------------------------------------------------------------------------------
 
 %% Function code
@@ -47,7 +48,7 @@ arguments (Input)
     dTargetPoints (:,:) double
     dWeights (:,:) double
     bEstimateScale (1,1) logical
-    bUseHuberLoss (1,1) logical
+    enumLoss (1,1) EnumSimilarityFitLoss
     dHuberTuning (1,1) double
     ui32MaxIterations (1,1) uint32
     dRelativeTolerance (1,1) double
@@ -80,7 +81,7 @@ end
 dFitWeights = dWeights;
 strFit = FitWeighted_(dSourcePoints, dTargetPoints, dFitWeights, bEstimateScale);
 ui32Iterations = uint32(0);
-bConverged = ~bUseHuberLoss;
+bConverged = enumLoss == EnumSimilarityFitLoss.SQUARED;
 
 % Reweight from the preceding residuals and return parameters from the final weighted solve.
 bUsed = dWeights > 0;

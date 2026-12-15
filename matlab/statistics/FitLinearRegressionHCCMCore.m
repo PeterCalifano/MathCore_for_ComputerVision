@@ -1,6 +1,6 @@
-function strFit = FitLinearRegressionHCCMCore(dDesign, dResponse, charCovarianceType, dConfidenceLevel) %#codegen
+function strFit = FitLinearRegressionHCCMCore(dDesign, dResponse, enumCovarianceType, dConfidenceLevel) %#codegen
 %% SIGNATURE
-% strFit = FitLinearRegressionHCCMCore(dDesign, dResponse, charCovarianceType, dConfidenceLevel)
+% strFit = FitLinearRegressionHCCMCore(dDesign, dResponse, enumCovarianceType, dConfidenceLevel)
 % -------------------------------------------------------------------------------------------------------------
 %% DESCRIPTION
 % Positional MATLAB Coder entry point of FitLinearRegressionHCCM. It fits ordinary least squares and forms
@@ -10,7 +10,7 @@ function strFit = FitLinearRegressionHCCMCore(dDesign, dResponse, charCovariance
 %% INPUT
 % dDesign              Real finite N-by-K double design with full column rank, N > K >= 1.
 % dResponse            Real finite N-by-1 double response column.
-% charCovarianceType   'HC0', 'HC1', 'HC2', 'HC3' or 'classical'.
+% enumCovarianceType   EnumRegressionCovarianceType member.
 % dConfidenceLevel     Confidence level strictly between zero and one.
 % -------------------------------------------------------------------------------------------------------------
 %% OUTPUT
@@ -22,16 +22,17 @@ function strFit = FitLinearRegressionHCCMCore(dDesign, dResponse, charCovariance
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Move the fit into a positional Coder entry point.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Use held-out prediction errors for high-leverage rows.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Test rank with one singular value decomposition.
+% 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Switch on EnumRegressionCovarianceType.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
-% tcdf, tinv (Statistics and Machine Learning Toolbox).
+% EnumRegressionCovarianceType, tcdf, tinv (Statistics and Machine Learning Toolbox).
 % -------------------------------------------------------------------------------------------------------------
 
 %% Function code
 arguments (Input)
     dDesign (:,:) double
     dResponse (:,:) double
-    charCovarianceType (1,:) char
+    enumCovarianceType (1,1) EnumRegressionCovarianceType
     dConfidenceLevel (1,1) double
 end
 arguments (Output)
@@ -46,15 +47,8 @@ if ~isreal(dDesign) || ~isreal(dResponse) || dNumObservations <= dNumCoefficient
     error('FitLinearRegressionHCCM:InvalidData', ...
         'Supply finite real N-by-K and N-by-1 inputs with N > K >= 1.');
 end
-bClassical = strcmp(charCovarianceType, 'classical');
-bHC0 = strcmp(charCovarianceType, 'HC0');
-bHC1 = strcmp(charCovarianceType, 'HC1');
-bHC2 = strcmp(charCovarianceType, 'HC2');
-bHC3 = strcmp(charCovarianceType, 'HC3');
-if ~(bClassical || bHC0 || bHC1 || bHC2 || bHC3) || ~isreal(dConfidenceLevel) || ...
-        ~isfinite(dConfidenceLevel) || dConfidenceLevel <= 0 || dConfidenceLevel >= 1
-    error('FitLinearRegressionHCCM:InvalidOptions', ...
-        'Supply a supported covariance and confidence level in (0,1).');
+if ~isreal(dConfidenceLevel) || ~isfinite(dConfidenceLevel) || dConfidenceLevel <= 0 || dConfidenceLevel >= 1
+    error('FitLinearRegressionHCCM:InvalidOptions', 'Supply a confidence level in (0,1).');
 end
 
 % Store only the basis for the column space of the design.
@@ -70,22 +64,34 @@ dLeverages = sum(dBasis.^2, 2);
 dDegreesOfFreedom = dNumObservations - dNumCoefficients;
 
 % Form the per-observation residual variances for the requested covariance.
-if bClassical
-    dResidualVariance = repmat(sum(dResiduals.^2) / dDegreesOfFreedom, dNumObservations, 1);
-elseif bHC0
-    dResidualVariance = dResiduals.^2;
-elseif bHC1
-    dResidualVariance = (dNumObservations / dDegreesOfFreedom) * dResiduals.^2;
-else
-    % HC3 uses the squared held-out prediction error e_i/(1 - h_i). HC2 multiplies it by 1 - h_i.
-    [dHeldOutErrors, dLeverageComplement] = ComputeHeldOutErrors_(dDesign, ...
-                                                                  dResponse, ...
-                                                                  dResiduals, ...
-                                                                  dLeverages);
-    dResidualVariance = dHeldOutErrors.^2;
-    if bHC2
-        dResidualVariance = dResidualVariance .* dLeverageComplement;
-    end
+switch enumCovarianceType
+    case EnumRegressionCovarianceType.CLASSICAL
+        dResidualVariance = repmat(sum(dResiduals.^2) / dDegreesOfFreedom, dNumObservations, 1);
+
+    case EnumRegressionCovarianceType.HC0
+        dResidualVariance = dResiduals.^2;
+
+    case EnumRegressionCovarianceType.HC1
+        dResidualVariance = (dNumObservations / dDegreesOfFreedom) * dResiduals.^2;
+
+    case EnumRegressionCovarianceType.HC2
+        % Multiply the squared held-out prediction error e_i/(1 - h_i) by 1 - h_i.
+        [dHeldOutErrors, dLeverageComplement] = ComputeHeldOutErrors_(dDesign, ...
+                                                                      dResponse, ...
+                                                                      dResiduals, ...
+                                                                      dLeverages);
+        dResidualVariance = dHeldOutErrors.^2 .* dLeverageComplement;
+
+    case EnumRegressionCovarianceType.HC3
+        % Use the squared held-out prediction error e_i/(1 - h_i).
+        dHeldOutErrors = ComputeHeldOutErrors_(dDesign, ...
+                                               dResponse, ...
+                                               dResiduals, ...
+                                               dLeverages);
+        dResidualVariance = dHeldOutErrors.^2;
+
+    otherwise
+        error('FitLinearRegressionHCCM:InvalidOptions', 'Unsupported covariance type.');
 end
 
 % Form the covariance as a Gram matrix of observation influences scaled by their residual variances.

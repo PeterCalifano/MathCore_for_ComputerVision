@@ -21,8 +21,7 @@ function strFit = FitLinearRegressionHCCM(dDesign, dResponse, options)
 %% INPUT
 % dDesign                    Real finite N-by-K full-rank design, N > K >= 1. Include the intercept if needed.
 % dResponse                  Real finite N-by-1 response column.
-% options.charCovarianceType  'HC0', 'HC1', 'HC2', 'HC3' (default), or 'classical', as a char row or string
-%                            scalar.
+% options.enumCovarianceType  Scalar EnumRegressionCovarianceType: CLASSICAL, HC0, HC1, HC2 or HC3 (default).
 % options.dConfidenceLevel   Real scalar confidence level strictly between zero and one. Default is 0.95.
 % -------------------------------------------------------------------------------------------------------------
 %% OUTPUT
@@ -39,16 +38,17 @@ function strFit = FitLinearRegressionHCCM(dDesign, dResponse, options)
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Delegate the fit to FitLinearRegressionHCCMCore.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Validate raw option shapes before conversion.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Take high-leverage held-out errors from the deleted fit.
+% 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Select the covariance with EnumRegressionCovarianceType.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
-% FitLinearRegressionHCCMCore, tcdf, tinv (Statistics and Machine Learning Toolbox).
+% FitLinearRegressionHCCMCore, EnumRegressionCovarianceType, tcdf, tinv (Statistics and Machine Learning Toolbox).
 % -------------------------------------------------------------------------------------------------------------
 
 %% Function code
 arguments (Input)
     dDesign
     dResponse
-    options.charCovarianceType = 'HC3'
+    options.enumCovarianceType = EnumRegressionCovarianceType.HC3
     options.dConfidenceLevel = 0.95
 end
 arguments (Output)
@@ -61,13 +61,10 @@ if ~isnumeric(dDesign) || ~isnumeric(dResponse) || ~ismatrix(dDesign) || ~ismatr
         'Supply finite real N-by-K and N-by-1 inputs with N > K >= 1.');
 end
 
-% Check the option shapes before conversion. The core checks the covariance name and the level range.
-charCovarianceType = options.charCovarianceType;
-if isstring(charCovarianceType) && isscalar(charCovarianceType)
-    charCovarianceType = char(charCovarianceType);
-end
-if ~(ischar(charCovarianceType) && isrow(charCovarianceType)) || ~isnumeric(options.dConfidenceLevel) || ...
-        ~isreal(options.dConfidenceLevel) || ~isscalar(options.dConfidenceLevel)
+% Require the enumeration class, which rejects text, and check the level shape. The core checks the level range.
+if ~(isa(options.enumCovarianceType, 'EnumRegressionCovarianceType') && isscalar(options.enumCovarianceType)) || ...
+        ~isnumeric(options.dConfidenceLevel) || ~isreal(options.dConfidenceLevel) || ...
+        ~isscalar(options.dConfidenceLevel)
     error('FitLinearRegressionHCCM:InvalidOptions', ...
         'Supply a supported covariance and confidence level in (0,1).');
 end
@@ -75,6 +72,6 @@ end
 % Convert to the typed core inputs and fit.
 strFit = FitLinearRegressionHCCMCore(full(double(dDesign)), ...
                                      full(double(dResponse)), ...
-                                     charCovarianceType, ...
+                                     options.enumCovarianceType, ...
                                      double(options.dConfidenceLevel));
 end

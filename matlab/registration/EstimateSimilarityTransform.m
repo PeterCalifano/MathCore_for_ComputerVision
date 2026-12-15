@@ -26,7 +26,7 @@ function strSimilarity = EstimateSimilarityTransform(dSourcePoints, dTargetPoint
 % options.dWeights              Nonnegative 1-by-N weights. Default is one per pair.
 % options.bEstimateScale        Logical scalar, or numeric 0 or 1. Estimate scale when true (default).
 %                               False fixes s = 1.
-% options.charLoss              'squared' (default) or 'huber', as a char row or string scalar.
+% options.enumLoss              Scalar EnumSimilarityFitLoss: SQUARED (default) or HUBER.
 % options.dHuberTuning          Positive finite real scalar cutoff multiplier k.
 %                               Default is sqrt(chi2inv(0.95,3)).
 % options.ui32MaxIterations     Integer-valued real scalar in [1, intmax('uint32')] capping Huber refits.
@@ -50,9 +50,10 @@ function strSimilarity = EstimateSimilarityTransform(dSourcePoints, dTargetPoint
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Delegate the fit to EstimateSimilarityTransformCore.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Validate raw option values before conversion.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Document the rank-one cross-covariance case.
+% 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Select the loss with EnumSimilarityFitLoss.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
-% EstimateSimilarityTransformCore.
+% EstimateSimilarityTransformCore, EnumSimilarityFitLoss.
 % -------------------------------------------------------------------------------------------------------------
 
 %% Function code
@@ -61,7 +62,7 @@ arguments (Input)
     dTargetPoints
     options.dWeights = ones(1, size(dSourcePoints, 2))
     options.bEstimateScale = true
-    options.charLoss = 'squared'
+    options.enumLoss = EnumSimilarityFitLoss.SQUARED
     options.dHuberTuning = 2.7954834829151074
     options.ui32MaxIterations = uint32(50)
     options.dRelativeTolerance = 1e-10
@@ -80,14 +81,13 @@ if ~isnumeric(options.dWeights) || ~ismatrix(options.dWeights)
         'Supply one finite nonnegative weight per pair, with at least three positive weights.');
 end
 
-% Check option shapes and the values that logical, char and uint32 conversion would hide.
+% Check option shapes and the values that logical and uint32 conversion would hide. The loss must be the
+% enumeration class, which rejects text.
 bScaleFlagValid = isscalar(options.bEstimateScale) && ...
     (islogical(options.bEstimateScale) || ...
     (isnumeric(options.bEstimateScale) && isreal(options.bEstimateScale) && ...
     (options.bEstimateScale == 0 || options.bEstimateScale == 1)));
-bLossValid = ((ischar(options.charLoss) && isrow(options.charLoss)) || ...
-    (isstring(options.charLoss) && isscalar(options.charLoss))) && ...
-    any(strcmp(options.charLoss, {'squared', 'huber'}));
+bLossValid = isa(options.enumLoss, 'EnumSimilarityFitLoss') && isscalar(options.enumLoss);
 bTuningValid = isnumeric(options.dHuberTuning) && isreal(options.dHuberTuning) && isscalar(options.dHuberTuning);
 bToleranceValid = isnumeric(options.dRelativeTolerance) && isreal(options.dRelativeTolerance) && ...
     isscalar(options.dRelativeTolerance);
@@ -97,7 +97,7 @@ bIterationsValid = isnumeric(options.ui32MaxIterations) && isreal(options.ui32Ma
     options.ui32MaxIterations <= double(intmax('uint32'));
 if ~(bScaleFlagValid && bLossValid && bTuningValid && bToleranceValid && bIterationsValid)
     error('EstimateSimilarityTransform:InvalidOptions', ...
-        'Use squared or huber loss, positive finite tuning and tolerance, and a positive uint32-range cap.');
+        'Use an EnumSimilarityFitLoss, positive finite tuning and tolerance, and a positive uint32-range cap.');
 end
 
 % Convert to the typed core inputs and fit.
@@ -105,7 +105,7 @@ strSimilarity = EstimateSimilarityTransformCore(full(double(dSourcePoints)), ...
                                                 full(double(dTargetPoints)), ...
                                                 full(double(options.dWeights)), ...
                                                 logical(options.bEstimateScale), ...
-                                                strcmp(options.charLoss, 'huber'), ...
+                                                options.enumLoss, ...
                                                 double(options.dHuberTuning), ...
                                                 uint32(options.ui32MaxIterations), ...
                                                 double(options.dRelativeTolerance));
