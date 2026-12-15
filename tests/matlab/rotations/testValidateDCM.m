@@ -18,6 +18,7 @@ function tests = testValidateDCM
 % 08-11-2026  Pietro Califano, Claude Opus 5.5    Test the rejection of non-orthogonal unit columns.
 % 02-12-2026  Pietro Califano, Codex (GPT-6.2)    Cover integer identity and invalid integer columns.
 % 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Cover inputs that are not 3x3 in both branches.
+% 15-12-2026  Pietro Califano, Codex (GPT-6.3 Astra)  Check strict matrix bounds and handedness.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % ValidateDCM.
@@ -184,4 +185,17 @@ for idInput = 1:numel(cellWrongSizes)
     end
     verifySubstring(testCase, charMessage, '3x3');
 end
+end
+
+function testStrictMatrixBounds(testCase)
+% A small shear passes each column check but exceeds the aggregate bound.
+dShear = [1, 8e-7, 0; 0, 1, 0; 0, 0, 1];
+verifyTrue(testCase, ValidateDCM(dShear, 1e-6, false, false));
+verifyFalse(testCase, ValidateDCM(dShear, 1e-6, false, true));
+verifyError(testCase, @() ValidateDCM(dShear, 1e-6, true, true), ?MException);
+
+% Check a quarter turn, a reflection and equality at the determinant limit.
+verifyTrue(testCase, ValidateDCM([0, -1, 0; 1, 0, 0; 0, 0, 1], 1e-6, false, true));
+verifyFalse(testCase, ValidateDCM(diag([1, 1, -1]), 1e-6, false, true));
+verifyFalse(testCase, ValidateDCM(diag([1, 1, -1]), 2, false, true));
 end
