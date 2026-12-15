@@ -16,6 +16,7 @@ function objTests = testDecomposeSimilarityError
 % 07-12-2026  Pietro Califano, Codex (GPT-6)  Verify the similarity error decomposition.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Cover ignored outliers, weight overflow and identity.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Cover propagated fit errors and the Coder core.
+% 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Check a finite budget from overflowing squares.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % DecomposeSimilarityError, DecomposeSimilarityErrorCore, procrustes (Statistics and Machine Learning Toolbox).
@@ -169,6 +170,22 @@ strParts = DecomposeSimilarityError(dTruth, dTruth + 1, dWeights=1e300 * ones(1,
 verifyEqual(objTest, strParts.dMeanError, ones(3, 1), 'AbsTol', 1e-15);
 verifyEqual(objTest, strParts.dErrorsUpToTranslation, zeros(1, 3), 'AbsTol', 1e-15);
 verifyEqual(objTest, strParts.dOffset, 9e300, 'RelTol', 1e-14);
+end
+
+function testSmallWeightsKeepLargeErrorBudgetFinite_(objTest)
+% Errors near 1e160 square to Inf, but weights of 1e-300 give a representable budget.
+dTruth = [eye(3), -eye(3)];
+dEstimate = 1e160 * diag([1, 2, 3]) * dTruth;
+strParts = DecomposeSimilarityError(dTruth, dEstimate, dWeights=1e-300 * ones(1, 6));
+
+% Both clouds are centered, the fit has R = I and s = 2e160, and the truth spread is 1.
+% The errors are 1e160*[1, 2, 3] along the axes and the residuals 1e160*[-1, 0, 1], each on two pairs.
+% The total is 2e-300*14e320, the scale term (2e160)^2*6e-300 and the residual 2e-300*2e320.
+verifyEqual(objTest, strParts.dTotal, 2.8e21, 'RelTol', 1e-14);
+verifyEqual(objTest, strParts.dOffset, 0, 'AbsTol', 1e-14);
+verifyEqual(objTest, strParts.dRotation, 0, 'AbsTol', 1e-12 * 2.8e21);
+verifyEqual(objTest, strParts.dScale, 2.4e21, 'RelTol', 1e-14);
+verifyEqual(objTest, strParts.dResidual, 4e20, 'RelTol', 1e-14);
 end
 
 function testRejectsTotalWeightAboveRealmax_(objTest)

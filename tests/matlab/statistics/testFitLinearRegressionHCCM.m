@@ -19,6 +19,7 @@ function objTests = testFitLinearRegressionHCCM
 % 03-12-2026  Pietro Califano, Codex (GPT-6.2)  Check unit leverage when row deletion leaves a square design.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Check held-out errors at leverage 1 - 1e-18.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Check t, p and intervals and the documented errors.
+% 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Pass the enum to the core and check large residuals.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % FitLinearRegressionHCCM, FitLinearRegressionHCCMCore.
@@ -71,7 +72,10 @@ end
 
 function testCoreMatchesLiteralCovarianceFromPositionalInputs_(objTest)
 % The Coder entry point returns the literal HC0 covariance of the four-point fixture below.
-strFit = FitLinearRegressionHCCMCore([1, -1; 1, -1; 1, 1; 1, 1], [0; 2; 1; 5], 'HC0', 0.90);
+strFit = FitLinearRegressionHCCMCore([1, -1; 1, -1; 1, 1; 1, 1], ...
+                                     [0; 2; 1; 5], ...
+                                     EnumRegressionCovarianceType.HC0, ...
+                                     0.90);
 verifyEqual(objTest, strFit.dCovariance, [0.625, 0.375; 0.375, 0.625], 'AbsTol', 1e-14);
 end
 
@@ -141,6 +145,29 @@ for dCase = 1:numel(enumCovariances)
     verifyEqual(objTest, strFit.dLeverages, [0.5; 0.5; 0.5; 0.5], 'AbsTol', 1e-14);
     verifyEqual(objTest, strFit.dResiduals, [-1; 1; -2; 2], 'AbsTol', 1e-14);
     verifyEqual(objTest, strFit.dDegreesOfFreedom, 2);
+end
+end
+
+function testLargeResidualsKeepCovariancesFinite_(objTest)
+% The residuals are -1e160 and 1e160 and their squares overflow, but every covariance is order one.
+dDesign = 1e160 * [1; 1];
+dResponse = 1e160 * [0; 2];
+
+% With x_i = 1e160, sum(x_i^2) = 2e320 and both leverages are 0.5, so HC0 is
+% sum(x_i^2*e_i^2)/sum(x_i^2)^2 = 0.5. HC1 doubles it (N/(N - K) = 2), HC2 divides HC0 by
+% 1 - h = 0.5 and HC3 by 0.25. CLASSICAL is (sum(e_i^2)/1)/sum(x_i^2) = 1.
+enumCovariances = [EnumRegressionCovarianceType.CLASSICAL, ...
+                   EnumRegressionCovarianceType.HC0, ...
+                   EnumRegressionCovarianceType.HC1, ...
+                   EnumRegressionCovarianceType.HC2, ...
+                   EnumRegressionCovarianceType.HC3];
+dExpected = [1, 0.5, 1, 1, 2];
+for dCase = 1:numel(enumCovariances)
+    strFit = FitLinearRegressionHCCM(dDesign, dResponse, ...
+        enumCovarianceType=enumCovariances(dCase), ...
+        dConfidenceLevel=0.95);
+    verifyEqual(objTest, strFit.dCoefficients, 1, 'RelTol', 1e-14);
+    verifyEqual(objTest, strFit.dCovariance, dExpected(dCase), 'RelTol', 1e-14);
 end
 end
 

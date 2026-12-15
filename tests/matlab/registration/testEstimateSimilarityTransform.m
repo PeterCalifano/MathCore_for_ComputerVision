@@ -17,6 +17,7 @@ function objTests = testEstimateSimilarityTransform
 % 03-12-2026  Pietro Califano, Codex (GPT-6.2)  Check integer weights and zero-cutoff Huber fits.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Cover zero-weight pairs, raw options and the Coder core.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Cover exact optima, rank failures and the Huber cap.
+% 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Check a finite weighted RSS from overflowing squares.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % EstimateSimilarityTransform, EstimateSimilarityTransformCore,
@@ -175,6 +176,22 @@ verifyEqual(objTest, strFit.dScale, 1, 'AbsTol', 1e-14);
 verifyEqual(objTest, strFit.dRotation, eye(3), 'AbsTol', 1e-14);
 verifyEqual(objTest, strFit.dResiduals(1, 4), 1e160, 'RelTol', 1e-14);
 verifyEqual(objTest, strFit.dResiduals(2:3, 4), [0; 0], 'AbsTol', 1e-14);
+end
+
+function testSmallWeightsKeepLargeResidualRssFinite_(objTest)
+% Residuals near 1e160 square to Inf, but weights of 1e-300 bring the weighted RSS to 4e20.
+dSource = [eye(3), -eye(3)];
+dTarget = 1e160 * diag([1, 2, 3]) * dSource;
+strFit = EstimateSimilarityTransform(dSource, dTarget, objTest.TestData.cellTuning{:}, ...
+    dWeights=1e-300 * ones(1, 6), ...
+    bEstimateScale=true, ...
+    enumLoss=EnumSimilarityFitLoss.SQUARED);
+
+% The source scatter is I/3 and the cross-covariance 1e160*diag([1, 2, 3])/3, so R = I and
+% s = 2e160. The residuals are -1e160, 0 and 1e160 along the axes, each on two pairs.
+verifyEqual(objTest, strFit.dScale, 2e160, 'RelTol', 1e-14);
+verifyEqual(objTest, strFit.dRotation, eye(3), 'AbsTol', 1e-14);
+verifyEqual(objTest, strFit.dWeightedRss, 4e20, 'RelTol', 1e-14);
 end
 
 function testReflectedCloudHasExactProperOptimum_(objTest)

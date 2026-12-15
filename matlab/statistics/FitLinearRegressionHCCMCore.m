@@ -23,6 +23,7 @@ function strFit = FitLinearRegressionHCCMCore(dDesign, dResponse, enumCovariance
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Use held-out prediction errors for high-leverage rows.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Test rank with one singular value decomposition.
 % 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Switch on EnumRegressionCovarianceType.
+% 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Scale influences before squaring residuals.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % EnumRegressionCovarianceType, tcdf, tinv (Statistics and Machine Learning Toolbox).
@@ -63,39 +64,41 @@ dResiduals = dResponse - dDesign * dCoefficients;
 dLeverages = sum(dBasis.^2, 2);
 dDegreesOfFreedom = dNumObservations - dNumCoefficients;
 
-% Form the per-observation residual variances for the requested covariance.
+% Form the per-observation residual standard deviations for the requested covariance. Take absolute
+% values and square roots instead of squares, so large residuals do not overflow.
 switch enumCovarianceType
     case EnumRegressionCovarianceType.CLASSICAL
-        dResidualVariance = repmat(sum(dResiduals.^2) / dDegreesOfFreedom, dNumObservations, 1);
+        dResidualScale = repmat(norm(dResiduals) / sqrt(dDegreesOfFreedom), dNumObservations, 1);
 
     case EnumRegressionCovarianceType.HC0
-        dResidualVariance = dResiduals.^2;
+        dResidualScale = abs(dResiduals);
 
     case EnumRegressionCovarianceType.HC1
-        dResidualVariance = (dNumObservations / dDegreesOfFreedom) * dResiduals.^2;
+        dResidualScale = sqrt(dNumObservations / dDegreesOfFreedom) * abs(dResiduals);
 
     case EnumRegressionCovarianceType.HC2
-        % Multiply the squared held-out prediction error e_i/(1 - h_i) by 1 - h_i.
+        % Multiply the absolute held-out prediction error |e_i/(1 - h_i)| by sqrt(1 - h_i).
         [dHeldOutErrors, dLeverageComplement] = ComputeHeldOutErrors_(dDesign, ...
                                                                       dResponse, ...
                                                                       dResiduals, ...
                                                                       dLeverages);
-        dResidualVariance = dHeldOutErrors.^2 .* dLeverageComplement;
+        dResidualScale = abs(dHeldOutErrors) .* sqrt(dLeverageComplement);
 
     case EnumRegressionCovarianceType.HC3
-        % Use the squared held-out prediction error e_i/(1 - h_i).
+        % Use the absolute held-out prediction error |e_i/(1 - h_i)|.
         dHeldOutErrors = ComputeHeldOutErrors_(dDesign, ...
                                                dResponse, ...
                                                dResiduals, ...
                                                dLeverages);
-        dResidualVariance = dHeldOutErrors.^2;
+        dResidualScale = abs(dHeldOutErrors);
 
     otherwise
         error('FitLinearRegressionHCCM:InvalidOptions', 'Unsupported covariance type.');
 end
 
-% Form the covariance as a Gram matrix of observation influences scaled by their residual variances.
-dWeightedInfluence = (dUpper \ dBasis') .* sqrt(dResidualVariance');
+% Form the covariance as a Gram matrix of observation influences scaled by their residual standard
+% deviations.
+dWeightedInfluence = (dUpper \ dBasis') .* dResidualScale';
 dCovariance = dWeightedInfluence * dWeightedInfluence';
 
 % Use the lower t tail directly to retain precision for large test statistics.

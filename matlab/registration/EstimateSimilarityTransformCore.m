@@ -37,6 +37,7 @@ function strSimilarity = EstimateSimilarityTransformCore(dSourcePoints, ...
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Move the fit into a positional Coder entry point.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Exclude zero-weight pairs from the rank test and sums.
 % 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Select the loss with EnumSimilarityFitLoss.
+% 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Weight residuals before squaring them.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % EnumSimilarityFitLoss.
@@ -152,6 +153,7 @@ function strFit = FitWeighted_(dSourcePoints, dTargetPoints, dWeights, bEstimate
 %% CHANGELOG
 % 03-12-2026  Pietro Califano, Codex (GPT-6.2)  Add the weighted closed-form fit.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Restrict the rank test and sums to positive weights.
+% 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Weight residuals before squaring them.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % None.
@@ -225,7 +227,10 @@ end
 % Evaluate residuals in centered coordinates to avoid subtracting the translation twice.
 dTranslation = dTargetCentroid - dScale * dRotation * dSourceCentroid;
 dActiveResiduals = dCenteredTarget - dScale * dRotation * dCenteredSource;
-dWeightedRss = sum(dActiveWeights .* sum(dActiveResiduals.^2, 1));
+
+% Scale the residuals by the square-root weights before squaring, so large residuals with small
+% weights do not overflow.
+dWeightedRss = sum((dActiveResiduals .* sqrt(dActiveWeights)).^2, 'all');
 
 % Zero-weight pairs still receive residuals, in the same centered coordinates.
 if bAllActive

@@ -26,6 +26,7 @@ function strParts = DecomposeSimilarityErrorCore(dTruthPoints, dEstimatedPoints,
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Sum over active pairs and normalize by the largest weight.
 % 14-12-2026  Pietro Califano, Claude (Opus 5.5)  Clamp a roundoff-sized negative rotation term to zero.
 % 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Pass the squared loss as EnumSimilarityFitLoss.
+% 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Weight errors before squaring them.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % EstimateSimilarityTransformCore, EnumSimilarityFitLoss.
@@ -76,14 +77,18 @@ end
 % Center the error itself so the removed offset is independent of the fitted translation.
 dMeanError = dActiveErrors * (dNormalizedWeights / dNormalizedSum).';
 dCenteredActiveErrors = dActiveErrors - dMeanError;
-dCenteredRss = sum(dActiveWeights .* sum(dCenteredActiveErrors.^2, 1));
-dTotal = sum(dActiveWeights .* sum(dActiveErrors.^2, 1));
+
+% Scale the errors by the square-root weights before squaring, so large errors with small weights do not
+% overflow.
+dSqrtWeights = sqrt(dActiveWeights);
+dCenteredRss = sum((dCenteredActiveErrors .* dSqrtWeights).^2, 'all');
+dTotal = sum((dActiveErrors .* dSqrtWeights).^2, 'all');
 dErrorsUpToTranslation = vecnorm(dErrors - dMeanError, 2, 1);
 
 % The rigid residual (y - mean(y)) - R*(x - mean(x)) equals the centered error plus (I - R)*(x - mean(x)).
 dCenteredTruth = dActiveTruth - strSimilarity.dSourceCentroid;
 dRigidResiduals = dCenteredActiveErrors + (eye(3) - strSimilarity.dRotation) * dCenteredTruth;
-dRigidRss = sum(dActiveWeights .* sum(dRigidResiduals.^2, 1));
+dRigidRss = sum((dRigidResiduals .* dSqrtWeights).^2, 'all');
 
 % Clamp only negative rotation terms within the summation roundoff bound.
 dTruthEnergy = dTotalWeight * strSimilarity.dSourceSpread;
@@ -93,12 +98,16 @@ if dRotationTerm < 0 && dRotationTerm >= -dRoundoffBound
     dRotationTerm = 0;
 end
 
-% Compute the scale term from the closed form and collect the budget.
+% Compute the offset and scale terms from the closed forms. Apply the square-root weights before squaring.
+dOffsetTerm = sum((sqrt(dTotalWeight) * dMeanError).^2);
+dScaleTerm = ((strSimilarity.dScale - 1) * sqrt(dTruthEnergy))^2;
+
+% Collect the budget.
 strParts = struct( ...
     'dTotal', dTotal, ...
-    'dOffset', dTotalWeight * sum(dMeanError.^2), ...
+    'dOffset', dOffsetTerm, ...
     'dRotation', dRotationTerm, ...
-    'dScale', (strSimilarity.dScale - 1)^2 * dTruthEnergy, ...
+    'dScale', dScaleTerm, ...
     'dResidual', strSimilarity.dWeightedRss, ...
     'dMeanError', dMeanError, ...
     'dErrorsUpToTranslation', dErrorsUpToTranslation, ...
